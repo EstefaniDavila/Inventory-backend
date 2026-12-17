@@ -1,0 +1,11 @@
+one:
+  name: Administrador Principal
+  email: admin@casadeproductosnaturalesdayan.com
+  password_digest: <%= BCrypt::Password.create("password123") %>
+  role: admin
+
+two:
+  name: Administrador Secundario
+  email: admin2@casadeproductosnaturalesdayan.com
+  password_digest: <%= BCrypt::Password.create("password123") %>
+  role: admin

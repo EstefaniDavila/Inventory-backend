@@ -1,0 +1,87 @@
+require "test_helper"
+
+class Api::V1::ProductsControllerTest < ActionDispatch::IntegrationTest
+  setup do
+    @user = users(:one)
+    @token = JsonWebToken.encode(user_id: @user.id)
+    @headers = { "Authorization" => "Bearer #{@token}" }
+    @product = products(:one)
+  end
+
+  test "GET /api/v1/products lista productos con presentaciones y códigos" do
+    get api_v1_products_url, headers: @headers, as: :json
+    assert_response :success
+    json = JSON.parse(response.body)
+    assert json["products"].is_a?(Array)
+    first_p = json["products"].first
+    assert first_p.key?("presentations")
+    assert first_p.key?("barcodes")
+    assert first_p.key?("internal_code")
+  end
+
+  test "POST /api/v1/products crea producto con presentaciones y códigos anidados" do
+    assert_difference("Product.count", 1) do
+      post api_v1_products_url,
+           params: {
+             product: {
+               name: "Spirulina Pura",
+               category_id: categories(:suplementos).id,
+               brand_id: brands(:tiens).id,
+               base_unit: "tableta",
+               public_price: 2.0,
+               cost: 1.0,
+               minimum_stock: 15,
+               tracks_expiration: true,
+               allows_fractional_sale: true,
+               product_barcodes_attributes: [
+                 { barcode: "SPIRU-BAR-999", barcode_type: "EAN-13", is_primary: true }
+               ],
+               product_presentations_attributes: [
+                 { name: "Unidad", quantity_in_base_units: 1, price: 2.0, cost: 1.0 },
+                 { name: "Frasco x 100", quantity_in_base_units: 100, price: 180.0, cost: 90.0, barcode: "SPIRU-PRES-100" }
+               ]
+             }
+           },
+           headers: @headers,
+           as: :json
+    end
+    assert_response :created
+    json = JSON.parse(response.body)
+    assert_match(/^PRD-\d{6}$/, json["product"]["internal_code"])
+    assert_equal 2, json["product"]["presentations"].count
+    assert_equal 1, json["product"]["barcodes"].count
+  end
+
+  test "GET /api/v1/products/barcode/:barcode busca por código de barras de producto" do
+    barcode = product_barcodes(:barcode_one).barcode
+    get "/api/v1/products/barcode/#{barcode}", headers: @headers, as: :json
+    assert_response :success
+    json = JSON.parse(response.body)
+    assert_equal @product.id, json["product"]["id"]
+    assert_equal "product", json["barcode_source"]
+  end
+
+  test "GET /api/v1/products/barcode/:barcode busca por código de barras de presentación" do
+    barcode = product_presentations(:pres_caja).barcode
+    get "/api/v1/products/barcode/#{barcode}", headers: @headers, as: :json
+    assert_response :success
+    json = JSON.parse(response.body)
+    assert_equal @product.id, json["product"]["id"]
+    assert_equal "presentation", json["barcode_source"]
+    assert_equal "Caja x 30", json["matched_presentation"]["name"]
+  end
+
+  test "GET /api/v1/products?search= busca por texto, código interno o código de barras" do
+    get api_v1_products_url(search: @product.internal_code), headers: @headers, as: :json
+    assert_response :success
+    json = JSON.parse(response.body)
+    assert json["products"].any? { |p| p["id"] == @product.id }
+  end
+
+  test "DELETE /api/v1/products/:id desactiva lógicamente el producto" do
+    delete api_v1_product_url(@product), headers: @headers, as: :json
+    assert_response :success
+    @product.reload
+    assert_not @product.active
+  end
+end

@@ -1,0 +1,21 @@
+one:
+  ruc: "20123456789"
+  business_name: "Tiens Peru S.A.C."
+  trade_name: "Tiens"
+  contact_name: "Juan Perez"
+  phone: "987654321"
+  email: "contacto@tiens.com"
+  address: "Av. Javier Prado 1234"
+  is_supplier: true
+  active: true
+
+two:
+  ruc: "20987654321"
+  business_name: "Laboratorios Shadai E.I.R.L."
+  trade_name: "Shadai"
+  contact_name: "Maria Lopez"
+  phone: "912345678"
+  email: "ventas@shadai.com"
+  address: "Jr. Los Pinos 567"
+  is_supplier: true
+  active: true

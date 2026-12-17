@@ -1,0 +1,13 @@
+barcode_one:
+  product: one
+  barcode: TEST-BAR-001
+  barcode_type: EAN-13
+  is_primary: true
+  active: true
+
+barcode_two:
+  product: one
+  barcode: TEST-BAR-ALT
+  barcode_type: CODE-128
+  is_primary: false
+  active: true

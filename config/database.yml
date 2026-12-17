@@ -1,0 +1,30 @@
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+
+development:
+  <<: *default
+<% db_url = ENV["SUPABASE_DATABASE_URL"].presence || ENV["DATABASE_URL"].presence %>
+<% if db_url %>
+  url: <%= db_url %>
+<% else %>
+  database: inventory_development
+  username: <%= ENV.fetch("PGUSER") { "tefa" } %>
+<% end %>
+
+test:
+  <<: *default
+  database: inventory_test
+  username: <%= ENV.fetch("PGUSER") { "tefa" } %>
+
+production:
+  <<: *default
+<% prod_url = ENV["SUPABASE_DATABASE_URL"].presence || ENV["DATABASE_URL"].presence %>
+<% if prod_url %>
+  url: <%= prod_url %>
+<% else %>
+  database: inventory_production
+  username: <%= ENV["DATABASE_USERNAME"] %>
+  password: <%= ENV["DATABASE_PASSWORD"] %>
+<% end %>

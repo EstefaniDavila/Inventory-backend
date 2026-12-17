@@ -1,0 +1,9 @@
+tiens:
+  name: Tiens
+  description: Marca Tiens
+  active: true
+
+shadai:
+  name: Shadai
+  description: Marca Shadai
+  active: true

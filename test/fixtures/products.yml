@@ -1,0 +1,27 @@
+one:
+  category: suplementos
+  brand: tiens
+  internal_code: PRD-000001
+  name: Producto de Prueba Cápsulas
+  description: Descripcion de prueba
+  base_unit: cápsula
+  public_price: 3.00
+  cost: 1.80
+  minimum_stock: 10
+  tracks_expiration: true
+  allows_fractional_sale: true
+  active: true
+
+two:
+  category: vitaminas
+  brand: shadai
+  internal_code: PRD-000002
+  name: Vitamina C Liquida
+  description: Frasco de vitamina
+  base_unit: frasco
+  public_price: 15.00
+  cost: 8.50
+  minimum_stock: 5
+  tracks_expiration: true
+  allows_fractional_sale: false
+  active: true

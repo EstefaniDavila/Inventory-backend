@@ -1,0 +1,19 @@
+pres_unidad:
+  product: one
+  name: Unidad
+  quantity_in_base_units: 1.0
+  price: 3.00
+  cost: 1.80
+  barcode: TEST-PRES-001
+  can_be_sold: true
+  active: true
+
+pres_caja:
+  product: one
+  name: Caja x 30
+  quantity_in_base_units: 30.0
+  price: 90.00
+  cost: 54.00
+  barcode: TEST-PRES-030
+  can_be_sold: true
+  active: true

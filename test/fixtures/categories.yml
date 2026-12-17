@@ -1,0 +1,9 @@
+suplementos:
+  name: Suplementos
+  description: Suplementos nutricionales
+  active: true
+
+vitaminas:
+  name: Vitaminas
+  description: Complejos vitaminicos
+  active: true
