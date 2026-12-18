@@ -177,4 +177,20 @@ class Api::V1::ProductsControllerTest < ActionDispatch::IntegrationTest
     assert_equal @product.id, json["product"]["id"]
     assert_equal "internal_code", json["barcode_source"]
   end
+
+  test "PATCH /api/v1/products/:id corrige el stock real con set_stock hacia arriba y hacia abajo" do
+    patch api_v1_product_url(@product),
+          params: { product: { set_stock: 450 } },
+          headers: @headers,
+          as: :json
+    assert_response :success
+    assert_equal 450.0, JSON.parse(response.body)["product"]["current_stock"]
+
+    patch api_v1_product_url(@product),
+          params: { product: { set_stock: 300 } },
+          headers: @headers,
+          as: :json
+    assert_response :success
+    assert_equal 300.0, JSON.parse(response.body)["product"]["current_stock"]
+  end
 end

@@ -84,11 +84,13 @@ module Api
         clean_params = clean_params.except(:image) if raw_image.is_a?(String)
         convert_mult = (params[:convert_stock_multiplier].presence || params.dig(:product, :convert_stock_multiplier).presence).to_d
         add_stock = (params[:add_stock].presence || params.dig(:product, :add_stock).presence).to_d
+        raw_set_stock = params[:set_stock].presence || params.dig(:product, :set_stock).presence
+        set_stock = raw_set_stock.present? ? raw_set_stock.to_d : nil
         batch_number = params[:batch_number].presence || params.dig(:product, :batch_number).presence
         expiration_date = params[:expiration_date].presence || params.dig(:product, :expiration_date).presence
 
-        if add_stock < 0
-          return render json: { errors: [ "El stock a agregar no puede ser negativo" ] }, status: :unprocessable_entity
+        if add_stock < 0 || (set_stock && set_stock < 0)
+          return render json: { errors: [ "El stock no puede ser negativo" ] }, status: :unprocessable_entity
         end
 
         attach_custom_image(@product, raw_image) if raw_image.is_a?(String)
@@ -101,67 +103,99 @@ module Api
             return render json: { errors: @product.errors.full_messages }, status: :unprocessable_entity
           end
 
-          if convert_mult > 1
+          if set_stock.present?
             current = @product.current_stock.to_d
-            if current > 0
-              added_qty = (current * (convert_mult - 1)).round(2)
-              if added_qty > 0
-                @product.product_batches.with_stock.each do |batch|
-                  batch.update!(
-                    quantity: (batch.quantity * convert_mult).round(2),
-                    cost_per_base_unit: (batch.cost_per_base_unit / convert_mult).round(4)
-                  )
-                end
+            diff = (set_stock - current).round(2)
 
-                InventoryMovement.create!(
-                  product_id: @product.id,
-                  movement_type: "adjustment_in",
-                  quantity: added_qty,
-                  unit_cost: @product.cost || 0,
-                  reference_type: "UnitConversion",
-                  notes: "Conversión de unidades: #{current.to_f} #{old_unit} x#{convert_mult.to_f} = #{(current * convert_mult).to_f} #{@product.base_unit}",
-                  user_id: current_user.id
-                )
-              end
-            end
-          end
-
-          if add_stock > 0
-            batch = ProductBatch.apply_entry!(
-              product: @product,
-              quantity: add_stock,
-              unit_cost: @product.cost,
-              batch_number: batch_number,
-              expiration_date: expiration_date,
-              default_prefix: "LOT-#{@product.internal_code}"
-            )
-
-            InventoryMovement.create!(
-              product_id: @product.id,
-              product_batch_id: batch&.id,
-              movement_type: "adjustment_in",
-              quantity: add_stock,
-              unit_cost: @product.cost || 0,
-              reference_type: "ManualAdjustment",
-              notes: "Ingreso desde edición de producto",
-              user_id: current_user.id
-            )
-          elsif expiration_date.present? || batch_number.present?
-            existing_batch = @product.product_batches.with_stock.order(created_at: :desc).first
-            if existing_batch
-              existing_batch.update!(
-                expiration_date: expiration_date.presence || existing_batch.expiration_date,
-                batch_number: batch_number.presence || existing_batch.batch_number
-              )
-            else
-              ProductBatch.apply_entry!(
+            if diff > 0
+              batch = ProductBatch.apply_entry!(
                 product: @product,
-                quantity: [ @product.current_stock.to_d, 0 ].max,
+                quantity: diff,
                 unit_cost: @product.cost,
                 batch_number: batch_number,
                 expiration_date: expiration_date,
-                default_prefix: "INI-#{@product.internal_code}"
+                default_prefix: "LOT-#{@product.internal_code}"
               )
+
+              InventoryMovement.create!(
+                product_id: @product.id,
+                product_batch_id: batch&.id,
+                movement_type: "adjustment_in",
+                quantity: diff,
+                unit_cost: @product.cost || 0,
+                reference_type: "ManualAdjustment",
+                notes: "Corrección de stock real al editar producto",
+                user_id: current_user.id
+              )
+            elsif diff < 0
+              to_deduct = diff.abs
+              @product.product_batches.with_stock.order(expiration_date: :asc, created_at: :asc).each do |batch|
+                break if to_deduct <= 0
+                take = [ batch.quantity, to_deduct ].min
+                batch.update!(quantity: (batch.quantity - take).round(2))
+                to_deduct -= take
+              end
+
+              InventoryMovement.create!(
+                product_id: @product.id,
+                movement_type: "adjustment_out",
+                quantity: diff.abs,
+                unit_cost: @product.cost || 0,
+                reference_type: "ManualAdjustment",
+                notes: "Corrección de stock real al editar producto",
+                user_id: current_user.id
+              )
+            elsif expiration_date.present? || batch_number.present?
+              update_or_create_product_batch!(@product, batch_number, expiration_date)
+            end
+          else
+            if convert_mult > 1
+              current = @product.current_stock.to_d
+              if current > 0
+                added_qty = (current * (convert_mult - 1)).round(2)
+                if added_qty > 0
+                  @product.product_batches.with_stock.each do |batch|
+                    batch.update!(
+                      quantity: (batch.quantity * convert_mult).round(2),
+                      cost_per_base_unit: (batch.cost_per_base_unit / convert_mult).round(4)
+                    )
+                  end
+
+                  InventoryMovement.create!(
+                    product_id: @product.id,
+                    movement_type: "adjustment_in",
+                    quantity: added_qty,
+                    unit_cost: @product.cost || 0,
+                    reference_type: "UnitConversion",
+                    notes: "Conversión de unidades: #{current.to_f} #{old_unit} x#{convert_mult.to_f} = #{(current * convert_mult).to_f} #{@product.base_unit}",
+                    user_id: current_user.id
+                  )
+                end
+              end
+            end
+
+            if add_stock > 0
+              batch = ProductBatch.apply_entry!(
+                product: @product,
+                quantity: add_stock,
+                unit_cost: @product.cost,
+                batch_number: batch_number,
+                expiration_date: expiration_date,
+                default_prefix: "LOT-#{@product.internal_code}"
+              )
+
+              InventoryMovement.create!(
+                product_id: @product.id,
+                product_batch_id: batch&.id,
+                movement_type: "adjustment_in",
+                quantity: add_stock,
+                unit_cost: @product.cost || 0,
+                reference_type: "ManualAdjustment",
+                notes: "Ingreso desde edición de producto",
+                user_id: current_user.id
+              )
+            elsif expiration_date.present? || batch_number.present?
+              update_or_create_product_batch!(@product, batch_number, expiration_date)
             end
           end
         end
@@ -241,6 +275,25 @@ module Api
         @product = Product.includes(:category, :brand, :product_barcodes, :product_presentations).with_attached_image.find(params[:id])
       rescue ActiveRecord::RecordNotFound
         render json: { error: "Producto no encontrado" }, status: :not_found
+      end
+
+      def update_or_create_product_batch!(product, batch_number, expiration_date)
+        existing_batch = product.product_batches.with_stock.order(created_at: :desc).first
+        if existing_batch
+          existing_batch.update!(
+            expiration_date: expiration_date.presence || existing_batch.expiration_date,
+            batch_number: batch_number.presence || existing_batch.batch_number
+          )
+        else
+          ProductBatch.apply_entry!(
+            product: product,
+            quantity: [ product.current_stock.to_d, 0 ].max,
+            unit_cost: product.cost,
+            batch_number: batch_number,
+            expiration_date: expiration_date,
+            default_prefix: "INI-#{product.internal_code}"
+          )
+        end
       end
 
       def image_url_for(product)
