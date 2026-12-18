@@ -217,6 +217,21 @@ module Api
           return
         end
 
+        # 3. Buscar por código interno del producto (ej: PRD-000001)
+        product_by_internal = Product.includes(:category, :brand, :product_barcodes, :product_presentations)
+                                     .with_attached_image
+                                     .find_by("LOWER(internal_code) = ?", code.downcase)
+
+        if product_by_internal
+          render json: {
+            product: format_product(product_by_internal),
+            matched_barcode: product_by_internal.internal_code,
+            matched_presentation: nil,
+            barcode_source: "internal_code"
+          }, status: :ok
+          return
+        end
+
         render json: { error: "No se encontró ningún producto o presentación con el código de barras: #{code}" }, status: :not_found
       end
 

@@ -169,4 +169,12 @@ class Api::V1::ProductsControllerTest < ActionDispatch::IntegrationTest
     batch = @product.product_batches.find_by!(batch_number: "EDIT-LOT-1")
     assert_equal Date.parse(exp_date), batch.expiration_date
   end
+
+  test "GET /api/v1/products/barcode/:barcode también encuentra por código interno" do
+    get "/api/v1/products/barcode/#{@product.internal_code}", headers: @headers, as: :json
+    assert_response :success
+    json = JSON.parse(response.body)
+    assert_equal @product.id, json["product"]["id"]
+    assert_equal "internal_code", json["barcode_source"]
+  end
 end
