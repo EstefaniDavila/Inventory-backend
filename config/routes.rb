@@ -24,6 +24,8 @@ Rails.application.routes.draw do
         end
       end
 
+      resources :expenses, only: [ :index, :create, :destroy ]
+
       get "inventory", to: "inventory#index"
       get "inventory/low_stock", to: "inventory#low_stock"
       get "inventory/expired", to: "inventory#expired"

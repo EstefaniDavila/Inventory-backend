@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_09_29_215136) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_18_054000) do
   create_schema "auth"
   create_schema "extensions"
   create_schema "graphql"
@@ -114,6 +114,22 @@ ActiveRecord::Schema[7.1].define(version: 2026_09_29_215136) do
     t.datetime "updated_at", null: false
     t.index ["is_supplier", "active"], name: "index_companies_on_is_supplier_and_active"
     t.index ["ruc"], name: "index_companies_on_ruc", unique: true
+  end
+
+  create_table "expenses", force: :cascade do |t|
+    t.string "description", null: false
+    t.string "category", default: "Otros", null: false
+    t.decimal "amount", precision: 12, scale: 2, null: false
+    t.date "expense_date", null: false
+    t.string "payment_method", default: "cash", null: false
+    t.text "notes"
+    t.bigint "user_id", null: false
+    t.boolean "active", default: true, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["active", "expense_date"], name: "index_expenses_on_active_and_expense_date"
+    t.index ["expense_date"], name: "index_expenses_on_expense_date"
+    t.index ["user_id"], name: "index_expenses_on_user_id"
   end
 
   create_table "inventory_movements", force: :cascade do |t|
@@ -306,6 +322,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_09_29_215136) do
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "cash_shifts", "users"
+  add_foreign_key "expenses", "users"
   add_foreign_key "inventory_movements", "product_batches"
   add_foreign_key "inventory_movements", "products"
   add_foreign_key "inventory_movements", "users"
