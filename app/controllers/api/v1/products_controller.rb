@@ -82,14 +82,45 @@ module Api
         raw_image = params[:image] || params.dig(:product, :image)
         clean_params = product_params
         clean_params = clean_params.except(:image) if raw_image.is_a?(String)
+        convert_mult = (params[:convert_stock_multiplier].presence || params.dig(:product, :convert_stock_multiplier).presence).to_d
 
         attach_custom_image(@product, raw_image) if raw_image.is_a?(String)
 
-        if @product.update(clean_params)
-          render json: { product: format_product(@product), message: "Producto actualizado exitosamente" }, status: :ok
-        else
-          render json: { errors: @product.errors.full_messages }, status: :unprocessable_entity
+        ActiveRecord::Base.transaction do
+          old_unit = @product.base_unit
+          unless @product.update(clean_params)
+            return render json: { errors: @product.errors.full_messages }, status: :unprocessable_entity
+          end
+
+          if convert_mult > 1
+            current = @product.current_stock.to_d
+            if current > 0
+              added_qty = (current * (convert_mult - 1)).round(2)
+              if added_qty > 0
+                @product.product_batches.with_stock.each do |batch|
+                  batch.update!(
+                    quantity: (batch.quantity * convert_mult).round(2),
+                    cost_per_base_unit: (batch.cost_per_base_unit / convert_mult).round(4)
+                  )
+                end
+
+                InventoryMovement.create!(
+                  product_id: @product.id,
+                  movement_type: "adjustment_in",
+                  quantity: added_qty,
+                  unit_cost: @product.cost || 0,
+                  reference_type: "UnitConversion",
+                  notes: "Conversión de unidades: #{current.to_f} #{old_unit} x#{convert_mult.to_f} = #{(current * convert_mult).to_f} #{@product.base_unit}",
+                  user_id: current_user.id
+                )
+              end
+            end
+          end
         end
+
+        render json: { product: format_product(@product.reload), message: "Producto actualizado exitosamente" }, status: :ok
+      rescue StandardError => e
+        render json: { errors: [ e.message ] }, status: :unprocessable_entity
       end
 
       def destroy

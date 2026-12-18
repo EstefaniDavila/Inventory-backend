@@ -3,7 +3,7 @@ module Api
     class InventoryController < ApplicationController
       # GET /api/v1/inventory
       def index
-        products = Product.includes(:category, :brand, :inventory_movements).active
+        products = Product.includes(:category, :brand, :inventory_movements, :product_presentations).active
         products = products.search_query(params[:search]) if params[:search].present?
         products = products.by_category(params[:category_id]) if params[:category_id].present?
         products = products.by_brand(params[:brand_id]) if params[:brand_id].present?
@@ -22,7 +22,16 @@ module Api
             current_stock: stock,
             minimum_stock: p.minimum_stock.to_f,
             stock_status: status,
-            tracks_expiration: p.tracks_expiration
+            tracks_expiration: p.tracks_expiration,
+            presentations: p.product_presentations.select(&:active).map do |pr|
+              {
+                id: pr.id,
+                name: pr.name,
+                quantity_in_base_units: pr.quantity_in_base_units.to_f,
+                can_be_sold: pr.can_be_sold,
+                active: pr.active
+              }
+            end
           }
         end
 

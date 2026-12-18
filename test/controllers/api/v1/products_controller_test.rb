@@ -113,4 +113,39 @@ class Api::V1::ProductsControllerTest < ActionDispatch::IntegrationTest
     assert_equal 12.0, created.product_batches.first.quantity.to_f
     assert_equal Date.parse(exp_date), created.product_batches.first.expiration_date
   end
+
+  test "PATCH /api/v1/products/:id convierte stock al pasar de envase a unidad suelta" do
+    product = Product.create!(
+      name: "Producto Envase",
+      category: categories(:suplementos),
+      base_unit: "frasco",
+      public_price: 175.0,
+      cost: 83.0
+    )
+    InventoryMovement.create!(
+      product: product,
+      movement_type: "adjustment_in",
+      quantity: 15,
+      unit_cost: 83.0,
+      notes: "Inicial",
+      user: @user
+    )
+
+    patch api_v1_product_url(product),
+          params: {
+            product: {
+              base_unit: "cápsula",
+              public_price: 6.5,
+              cost: 2.77,
+              convert_stock_multiplier: 30
+            }
+          },
+          headers: @headers,
+          as: :json
+
+    assert_response :success
+    json = JSON.parse(response.body)
+    assert_equal 450.0, json["product"]["current_stock"]
+    assert_equal "cápsula", json["product"]["base_unit"]
+  end
 end
