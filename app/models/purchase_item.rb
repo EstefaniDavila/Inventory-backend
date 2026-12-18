@@ -9,12 +9,6 @@ class PurchaseItem < ApplicationRecord
   validates :unit_cost, numericality: { greater_than_or_equal_to: 0 }
   validates :base_quantity, numericality: { greater_than: 0 }
   validates :subtotal, numericality: { greater_than_or_equal_to: 0 }
-  validates :batch_number, presence: true, if: :tracks_expiration?
-  validates :expiration_date, presence: true, if: :tracks_expiration?
-
-  def tracks_expiration?
-    product&.tracks_expiration == true
-  end
 
   private
 
