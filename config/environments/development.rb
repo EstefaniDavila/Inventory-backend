@@ -30,8 +30,8 @@ Rails.application.configure do
     config.cache_store = :null_store
   end
 
-  # Store uploaded files on the local file system (see config/storage.yml for options).
-  config.active_storage.service = :local
+  # Store uploaded files in Supabase Storage when configured, otherwise on local disk.
+  config.active_storage.service = ENV["SUPABASE_URL"].present? && ENV["SUPABASE_SECRET_KEY"].present? ? :supabase : :local
 
   # Don't care if the mailer can't send.
   config.action_mailer.raise_delivery_errors = false
