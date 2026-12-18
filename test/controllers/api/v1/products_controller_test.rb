@@ -148,4 +148,25 @@ class Api::V1::ProductsControllerTest < ActionDispatch::IntegrationTest
     assert_equal 450.0, json["product"]["current_stock"]
     assert_equal "cápsula", json["product"]["base_unit"]
   end
+
+  test "PATCH /api/v1/products/:id permite agregar stock y fecha de vencimiento al editar" do
+    exp_date = (Date.current + 120.days).to_s
+    patch api_v1_product_url(@product),
+          params: {
+            product: {
+              add_stock: 5,
+              expiration_date: exp_date,
+              batch_number: "EDIT-LOT-1"
+            }
+          },
+          headers: @headers,
+          as: :json
+
+    assert_response :success
+    json = JSON.parse(response.body)
+    assert_equal 5.0, json["product"]["current_stock"]
+    assert json["product"]["tracks_expiration"]
+    batch = @product.product_batches.find_by!(batch_number: "EDIT-LOT-1")
+    assert_equal Date.parse(exp_date), batch.expiration_date
+  end
 end
