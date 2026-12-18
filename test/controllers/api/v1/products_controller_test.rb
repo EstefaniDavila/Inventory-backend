@@ -84,4 +84,33 @@ class Api::V1::ProductsControllerTest < ActionDispatch::IntegrationTest
     @product.reload
     assert_not @product.active
   end
+
+  test "POST /api/v1/products crea producto con stock inicial y vencimiento opcional" do
+    exp_date = (Date.current + 180.days).to_s
+    assert_difference([ "Product.count", "ProductBatch.count", "InventoryMovement.count" ], 1) do
+      post api_v1_products_url,
+           params: {
+             product: {
+               name: "Tocolecic",
+               category_id: categories(:suplementos).id,
+               brand_id: brands(:tiens).id,
+               base_unit: "unidad",
+               public_price: 175.0,
+               cost: 133.0,
+               initial_stock: 12,
+               expiration_date: exp_date
+             }
+           },
+           headers: @headers,
+           as: :json
+    end
+    assert_response :created
+    json = JSON.parse(response.body)
+    assert_equal 12.0, json["product"]["current_stock"]
+    assert json["product"]["tracks_expiration"]
+
+    created = Product.find(json["product"]["id"])
+    assert_equal 12.0, created.product_batches.first.quantity.to_f
+    assert_equal Date.parse(exp_date), created.product_batches.first.expiration_date
+  end
 end

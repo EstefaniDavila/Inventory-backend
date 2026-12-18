@@ -225,6 +225,16 @@ module Api
           if batch
             new_batch_qty = movement_type == "adjustment_in" ? (batch.quantity + quantity) : (batch.quantity - quantity)
             batch.update!(quantity: new_batch_qty)
+          elsif movement_type == "adjustment_in" && (params[:batch_number].present? || params[:expiration_date].present?)
+            batch = ProductBatch.apply_entry!(
+              product: product,
+              quantity: quantity,
+              unit_cost: unit_cost,
+              batch_number: params[:batch_number],
+              expiration_date: params[:expiration_date],
+              default_prefix: "LOT"
+            )
+            product.update!(tracks_expiration: true) if params[:expiration_date].present? && !product.tracks_expiration?
           end
 
           movement = InventoryMovement.create!(

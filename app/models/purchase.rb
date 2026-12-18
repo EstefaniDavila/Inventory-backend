@@ -41,12 +41,6 @@ class Purchase < ApplicationRecord
           raise StandardError, "El producto o su presentación están inactivos para el ítem #{item.product&.name}."
         end
 
-        if item.product.tracks_expiration?
-          if item.batch_number.blank? || item.expiration_date.blank?
-            raise StandardError, "El lote y fecha de vencimiento son obligatorios para #{item.product.name}."
-          end
-        end
-
         batch = nil
         if item.batch_number.present?
           batch = ProductBatch.find_or_initialize_by(product_id: item.product_id, batch_number: item.batch_number)

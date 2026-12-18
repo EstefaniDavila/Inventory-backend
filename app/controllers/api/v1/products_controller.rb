@@ -27,14 +27,51 @@ module Api
         clean_params = product_params
         clean_params = clean_params.except(:image) if raw_image.is_a?(String)
 
+        initial_stock = (params[:initial_stock].presence || params.dig(:product, :initial_stock).presence).to_d
+        batch_number = params[:batch_number].presence || params.dig(:product, :batch_number).presence
+        expiration_date = params[:expiration_date].presence || params.dig(:product, :expiration_date).presence
+
+        if initial_stock < 0
+          return render json: { errors: [ "El stock inicial no puede ser negativo" ] }, status: :unprocessable_entity
+        end
+
         product = Product.new(clean_params)
+        product.tracks_expiration = true if expiration_date.present?
         attach_custom_image(product, raw_image) if raw_image.is_a?(String)
 
-        if product.save
-          render json: { product: format_product(product), message: "Producto registrado exitosamente" }, status: :created
-        else
-          render json: { errors: product.errors.full_messages }, status: :unprocessable_entity
+        ActiveRecord::Base.transaction do
+          unless product.save
+            return render json: { errors: product.errors.full_messages }, status: :unprocessable_entity
+          end
+
+          if initial_stock > 0 || batch_number.present? || expiration_date.present?
+            batch = ProductBatch.apply_entry!(
+              product: product,
+              quantity: initial_stock > 0 ? initial_stock : 0,
+              unit_cost: product.cost,
+              batch_number: batch_number,
+              expiration_date: expiration_date,
+              default_prefix: "INI-#{product.internal_code}"
+            )
+
+            if initial_stock > 0
+              InventoryMovement.create!(
+                product_id: product.id,
+                product_batch_id: batch&.id,
+                movement_type: "adjustment_in",
+                quantity: initial_stock,
+                unit_cost: product.cost || 0,
+                reference_type: "InitialStock",
+                notes: "Stock inicial al registrar producto",
+                user_id: current_user.id
+              )
+            end
+          end
         end
+
+        render json: { product: format_product(product), message: "Producto registrado exitosamente" }, status: :created
+      rescue StandardError => e
+        render json: { errors: [ e.message ] }, status: :unprocessable_entity
       end
 
       def update

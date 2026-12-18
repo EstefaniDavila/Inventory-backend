@@ -126,4 +126,25 @@ class Api::V1::InventoryControllerTest < ActionDispatch::IntegrationTest
     json = JSON.parse(response.body)
     assert_includes json["error"], "Stock insuficiente"
   end
+
+  test "POST /api/v1/inventory/adjustments crea lote y vencimiento opcional en entrada" do
+    exp_date = (Date.current + 90.days).to_s
+    assert_difference([ "ProductBatch.count", "InventoryMovement.count" ], 1) do
+      post api_v1_inventory_adjustments_url,
+           params: {
+             product_id: @product.id,
+             movement_type: "adjustment_in",
+             quantity: 8,
+             batch_number: "LOTE-INI-01",
+             expiration_date: exp_date,
+             notes: "Ingreso con vencimiento"
+           },
+           headers: @headers,
+           as: :json
+    end
+    assert_response :created
+    batch = @product.product_batches.find_by!(batch_number: "LOTE-INI-01")
+    assert_equal 8.0, batch.quantity.to_f
+    assert_equal Date.parse(exp_date), batch.expiration_date
+  end
 end
