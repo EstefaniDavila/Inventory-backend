@@ -1,6 +1,7 @@
 module Api
   module V1
     class CategoriesController < ApplicationController
+      include Paginatable
       before_action :set_category, only: [:show, :update, :destroy]
 
       def index
@@ -9,11 +10,22 @@ module Api
         categories = categories.where(active: ActiveModel::Type::Boolean.new.cast(params[:active])) if params[:active].present?
         categories = categories.order(:name)
 
+        paged, meta = paginate_relation(categories, default_per_page: 10)
+        counts = Product.where(category_id: paged.map(&:id)).group(:category_id).count
+
         render json: {
-          categories: categories.as_json(
-            methods: [:products_count],
-            only: [:id, :name, :description, :active, :created_at, :updated_at]
-          )
+          categories: paged.map do |c|
+            {
+              id: c.id,
+              name: c.name,
+              description: c.description,
+              active: c.active,
+              products_count: counts[c.id] || 0,
+              created_at: c.created_at,
+              updated_at: c.updated_at
+            }
+          end,
+          pagination: meta
         }, status: :ok
       end
 

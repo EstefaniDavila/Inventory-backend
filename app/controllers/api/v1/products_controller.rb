@@ -1,20 +1,40 @@
 module Api
   module V1
     class ProductsController < ApplicationController
+      include Paginatable
       before_action :set_product, only: [:show, :update, :destroy]
 
+      ALLOWED_SORTS = {
+        "name" => :name,
+        "public_price" => :public_price,
+        "cost" => :cost,
+        "created_at" => :created_at,
+        "internal_code" => :internal_code
+      }.freeze
+
       def index
-        products = Product.includes(:category, :brand, :product_barcodes, :product_presentations).with_attached_image.all
-        products = products.search_query(params[:search]) if params[:search].present?
-        products = products.by_category(params[:category_id]) if params[:category_id].present?
-        products = products.by_brand(params[:brand_id]) if params[:brand_id].present?
+        scope = Product.all
+        scope = scope.search_query(params[:search]) if params[:search].present?
+        scope = scope.by_category(params[:category_id]) if params[:category_id].present?
+        scope = scope.by_brand(params[:brand_id]) if params[:brand_id].present?
         if params[:active].present?
-          products = products.where(active: ActiveModel::Type::Boolean.new.cast(params[:active]))
+          scope = scope.where(active: ActiveModel::Type::Boolean.new.cast(params[:active]))
         end
-        products = products.order(:name)
+
+        sort_field = ALLOWED_SORTS[params[:sort_by].to_s] || :name
+        sort_dir = params[:sort_dir].to_s.downcase == "desc" ? :desc : :asc
+
+        ordered = Product.where(id: scope.select(:id))
+                         .includes(:category, :brand, :product_barcodes, :product_presentations)
+                         .with_attached_image
+                         .order(sort_field => sort_dir, id: :asc)
+
+        paged_products, meta = paginate_relation(ordered, default_per_page: 10)
+        stock_map = Product.stock_map_for(paged_products.map(&:id))
 
         render json: {
-          products: products.map { |p| format_product(p) }
+          products: paged_products.map { |p| format_product(p, stock_override: stock_map[p.id] || 0.0) },
+          pagination: meta
         }, status: :ok
       end
 
@@ -328,7 +348,7 @@ module Api
         end
       end
 
-      def format_product(p)
+      def format_product(p, stock_override: nil)
         {
           id: p.id,
           internal_code: p.internal_code,
@@ -341,7 +361,7 @@ module Api
           tracks_expiration: p.tracks_expiration,
           allows_fractional_sale: p.allows_fractional_sale,
           active: p.active,
-          current_stock: p.current_stock,
+          current_stock: stock_override.nil? ? p.current_stock : stock_override.to_f,
           image_url: image_url_for(p),
           created_at: p.created_at,
           updated_at: p.updated_at,

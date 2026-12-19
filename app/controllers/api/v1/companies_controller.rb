@@ -1,6 +1,7 @@
 module Api
   module V1
     class CompaniesController < ApplicationController
+      include Paginatable
       before_action :set_company, only: [:show, :update, :destroy]
 
       def index
@@ -11,7 +12,8 @@ module Api
         end
         companies = companies.order(:business_name)
 
-        render json: { companies: companies }, status: :ok
+        paged, meta = paginate_relation(companies, default_per_page: 10)
+        render json: { companies: paged, pagination: meta }, status: :ok
       end
 
       def show

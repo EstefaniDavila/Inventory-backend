@@ -193,4 +193,33 @@ class Api::V1::ProductsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal 300.0, JSON.parse(response.body)["product"]["current_stock"]
   end
+
+  test "GET /api/v1/products soporta paginación de 10 en 10 y búsqueda multi-campo" do
+    3.times do |i|
+      Product.create!(
+        name: "Producto Extra #{i}",
+        category: categories(:suplementos),
+        brand: brands(:tiens),
+        base_unit: "cápsula",
+        public_price: 10.0,
+        cost: 5.0,
+        minimum_stock: 1
+      )
+    end
+
+    get api_v1_products_url(page: 1, per_page: 2), headers: @headers, as: :json
+    assert_response :success
+    json = JSON.parse(response.body)
+    assert_equal 2, json["products"].length
+    assert_equal 1, json["pagination"]["current_page"]
+    assert_equal 2, json["pagination"]["per_page"]
+    assert json["pagination"]["total_count"] >= 4
+    assert json["pagination"]["total_pages"] >= 2
+
+    # Búsqueda por nombre + marca (multi-palabra)
+    get api_v1_products_url(search: "#{@product.name.split.first} #{brands(:tiens).name}", page: 1, per_page: 10), headers: @headers, as: :json
+    assert_response :success
+    search_json = JSON.parse(response.body)
+    assert search_json["products"].any? { |p| p["id"] == @product.id }
+  end
 end

@@ -1,6 +1,7 @@
 module Api
   module V1
     class PurchasesController < ApplicationController
+      include Paginatable
       before_action :set_purchase, only: [:show, :update, :destroy, :confirm, :cancel]
 
       def index
@@ -15,8 +16,11 @@ module Api
         end
         purchases = purchases.order(purchase_date: :desc, id: :desc)
 
+        paged, meta = paginate_relation(purchases, default_per_page: 10)
+
         render json: {
-          purchases: purchases.map { |p| format_purchase(p) }
+          purchases: paged.map { |p| format_purchase(p) },
+          pagination: meta
         }, status: :ok
       end
 

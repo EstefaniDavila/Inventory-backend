@@ -147,4 +147,27 @@ class Api::V1::InventoryControllerTest < ActionDispatch::IntegrationTest
     assert_equal 8.0, batch.quantity.to_f
     assert_equal Date.parse(exp_date), batch.expiration_date
   end
+
+  test "GET /api/v1/inventory, batches y movements soportan paginación y cálculo exacto de saldo" do
+    InventoryMovement.create!(product: @product, movement_type: "adjustment_in", quantity: 25, unit_cost: 1.0, user: @user, notes: "Entrada prueba paginación")
+    InventoryMovement.create!(product: @product, movement_type: "sale", quantity: 5, unit_cost: 1.0, user: @user, notes: "Salida prueba paginación")
+
+    get api_v1_inventory_url(page: 1, per_page: 10), headers: @headers, as: :json
+    assert_response :success
+    inv_json = JSON.parse(response.body)
+    assert inv_json["pagination"].present?
+    assert_equal 1, inv_json["pagination"]["current_page"]
+
+    get api_v1_inventory_movements_url(page: 1, per_page: 1, search: "Salida prueba"), headers: @headers, as: :json
+    assert_response :success, response.body
+    mov_json = JSON.parse(response.body)
+    assert_equal 1, mov_json["movements"].length
+    assert_equal 20.0, mov_json["movements"].first["balance"]
+    assert_equal 1, mov_json["pagination"]["total_count"]
+
+    get api_v1_inventory_batches_url(page: 1, per_page: 10), headers: @headers, as: :json
+    assert_response :success, response.body
+    bat_json = JSON.parse(response.body)
+    assert bat_json["pagination"].present?
+  end
 end

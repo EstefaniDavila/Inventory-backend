@@ -1,17 +1,38 @@
 module Api
   module V1
     class InventoryController < ApplicationController
+      include Paginatable
+
       # GET /api/v1/inventory
       def index
-        products = Product.includes(:category, :brand, :inventory_movements, :product_presentations).active
-        products = products.search_query(params[:search]) if params[:search].present?
-        products = products.by_category(params[:category_id]) if params[:category_id].present?
-        products = products.by_brand(params[:brand_id]) if params[:brand_id].present?
-        products = products.order(:name)
+        scope = Product.active
+        scope = scope.search_query(params[:search]) if params[:search].present?
+        scope = scope.by_category(params[:category_id]) if params[:category_id].present?
+        scope = scope.by_brand(params[:brand_id]) if params[:brand_id].present?
+
+        products_rel = Product.includes(:category, :brand, :product_presentations)
+                              .where(id: scope.select(:id))
+                              .order(:name)
+
+        if params[:stock_status].present?
+          all_pairs = products_rel.pluck(:id, :minimum_stock)
+          all_stock_map = Product.stock_map_for(all_pairs.map(&:first))
+          matching_ids = all_pairs.filter_map do |id, min_stock|
+            stock = all_stock_map[id]
+            status = Product.stock_status_for(stock, min_stock)
+            id if status == params[:stock_status]
+          end
+          products_rel = Product.includes(:category, :brand, :product_presentations)
+                                .where(id: matching_ids)
+                                .order(:name)
+        end
+
+        products, meta = paginate_relation(products_rel, default_per_page: 10)
+        stock_map = Product.stock_map_for(products.map(&:id))
 
         items = products.map do |p|
-          stock = p.current_stock
-          status = p.stock_status
+          stock = stock_map[p.id]
+          status = Product.stock_status_for(stock, p.minimum_stock)
           {
             id: p.id,
             internal_code: p.internal_code,
@@ -35,18 +56,16 @@ module Api
           }
         end
 
-        if params[:stock_status].present?
-          items = items.select { |item| item[:stock_status] == params[:stock_status] }
-        end
-
-        render json: { inventory: items }, status: :ok
+        render json: { inventory: items, pagination: meta }, status: :ok
       end
 
       # GET /api/v1/inventory/low_stock
       def low_stock
-        products = Product.includes(:category, :brand, :inventory_movements).active.order(:name)
-        low_items = products.map do |p|
-          stock = p.current_stock
+        products = Product.includes(:category, :brand).active.order(:name)
+        stock_map = Product.stock_map_for(products.map(&:id))
+
+        low_items = products.filter_map do |p|
+          stock = stock_map[p.id]
           min = p.minimum_stock.to_f
           next unless stock <= min
 
@@ -59,9 +78,9 @@ module Api
             base_unit: p.base_unit,
             current_stock: stock,
             minimum_stock: min,
-            stock_status: p.stock_status
+            stock_status: Product.stock_status_for(stock, min)
           }
-        end.compact
+        end
 
         render json: { low_stock: low_items }, status: :ok
       end
@@ -119,9 +138,31 @@ module Api
         batches_rel = ProductBatch.includes(:product).all
         batches_rel = batches_rel.where(product_id: params[:product_id]) if params[:product_id].present?
         batches_rel = batches_rel.with_stock if params[:with_stock] == "true"
-        batches_rel = batches_rel.order(created_at: :desc)
 
-        items = batches_rel.map do |b|
+        case params[:status_filter]
+        when "expired"
+          batches_rel = batches_rel.with_stock.expired
+        when "expiring"
+          days = params[:days].presence ? params[:days].to_i : 30
+          batches_rel = batches_rel.with_stock.expiring_in(days)
+        end
+
+        if params[:search].present?
+          tokens = params[:search].to_s.strip.split(/\s+/)
+          tokens.each do |tok|
+            pattern = "%#{ActiveRecord::Base.sanitize_sql_like(tok)}%"
+            matching_product_ids = Product.where("name ILIKE :p OR internal_code ILIKE :p", p: pattern).select(:id)
+            batches_rel = batches_rel.where(
+              "product_batches.batch_number ILIKE :p OR product_batches.product_id IN (#{matching_product_ids.to_sql})",
+              p: pattern
+            )
+          end
+        end
+
+        batches_rel = batches_rel.order(created_at: :desc)
+        batches_page, meta = paginate_relation(batches_rel, default_per_page: 10)
+
+        items = batches_page.map do |b|
           {
             id: b.id,
             product_id: b.product_id,
@@ -138,31 +179,48 @@ module Api
           }
         end
 
-        render json: { batches: items }, status: :ok
+        render json: { batches: items, pagination: meta }, status: :ok
       end
 
       # GET /api/v1/inventory/movements (Kardex)
       def movements
-        movements_rel = InventoryMovement.includes(:product, :product_batch, :user).all
+        balance_subquery = InventoryMovement.select(
+          "inventory_movements.*, SUM(CASE WHEN movement_type IN ('purchase_entry','adjustment_in','sale_cancellation') THEN quantity ELSE -quantity END) OVER (PARTITION BY product_id ORDER BY created_at ASC, id ASC) AS running_balance"
+        )
+
+        movements_rel = InventoryMovement
+          .from("(#{balance_subquery.to_sql}) AS inventory_movements")
+          .includes(:product, :product_batch, :user)
+
         movements_rel = movements_rel.by_product(params[:product_id]) if params[:product_id].present?
         movements_rel = movements_rel.by_batch(params[:product_batch_id]) if params[:product_batch_id].present?
         movements_rel = movements_rel.by_movement_type(params[:movement_type]) if params[:movement_type].present?
-        movements_rel = movements_rel.date_range(params[:date_from], params[:date_to])
+        if params[:date_from].present?
+          movements_rel = movements_rel.where("inventory_movements.created_at >= ?", params[:date_from].to_date.beginning_of_day)
+        end
+        if params[:date_to].present?
+          movements_rel = movements_rel.where("inventory_movements.created_at <= ?", params[:date_to].to_date.end_of_day)
+        end
 
-        # To calculate accurate running balance, process in chronological order
-        chronological = movements_rel.order(created_at: :asc, id: :asc)
-
-        # Track balances per product
-        running_balances = Hash.new(0.0)
-
-        all_movements = chronological.map do |m|
-          qty = m.quantity.to_f
-          if m.entry?
-            running_balances[m.product_id] += qty
-          else
-            running_balances[m.product_id] -= qty
+        if params[:search].present?
+          tokens = params[:search].to_s.strip.split(/\s+/)
+          tokens.each do |tok|
+            pattern = "%#{ActiveRecord::Base.sanitize_sql_like(tok)}%"
+            prod_ids_sql = Product.where("name ILIKE :p OR internal_code ILIKE :p", p: pattern).select(:id).to_sql
+            batch_ids_sql = ProductBatch.where("batch_number ILIKE :p", p: pattern).select(:id).to_sql
+            user_ids_sql = User.where("name ILIKE :p", p: pattern).select(:id).to_sql
+            movements_rel = movements_rel.where(
+              "inventory_movements.notes ILIKE :p OR inventory_movements.reference_type ILIKE :p OR inventory_movements.product_id IN (#{prod_ids_sql}) OR inventory_movements.product_batch_id IN (#{batch_ids_sql}) OR inventory_movements.user_id IN (#{user_ids_sql})",
+              p: pattern
+            )
           end
+        end
 
+        movements_rel = movements_rel.order(created_at: :desc, id: :desc)
+        movements_page, meta = paginate_relation(movements_rel, default_per_page: 10)
+
+        formatted = movements_page.map do |m|
+          qty = m.quantity.to_f
           {
             id: m.id,
             created_at: m.created_at,
@@ -176,7 +234,7 @@ module Api
             quantity: qty,
             entry_quantity: m.entry? ? qty : nil,
             exit_quantity: m.exit? ? qty : nil,
-            balance: running_balances[m.product_id].round(2),
+            balance: m.read_attribute(:running_balance).to_f.round(2),
             unit_cost: m.unit_cost.to_f,
             reference_type: m.reference_type,
             reference_id: m.reference_id,
@@ -186,8 +244,7 @@ module Api
           }
         end
 
-        # Return latest movements first
-        render json: { movements: all_movements.reverse }, status: :ok
+        render json: { movements: formatted, pagination: meta }, status: :ok
       end
 
       # POST /api/v1/inventory/adjustments

@@ -77,4 +77,25 @@ class Api::V1::ExpensesControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_not exp.reload.active
   end
+
+  test "GET /api/v1/expenses soporta paginación combinada 10 en 10 y búsqueda" do
+    3.times do |i|
+      Expense.create!(
+        description: "Gasto paginado #{i}",
+        category: "Servicios",
+        amount: 10.0 + i,
+        expense_date: Date.current,
+        payment_method: "cash",
+        user: @user
+      )
+    end
+
+    get api_v1_expenses_url(page: 1, per_page: 2, search: "Gasto paginado"), headers: @headers, as: :json
+    assert_response :success
+    json = JSON.parse(response.body)
+    assert_equal 2, json["items"].length
+    assert_equal 3, json["pagination"]["total_count"]
+    assert_equal 2, json["pagination"]["total_pages"]
+    assert_equal 33.0, json["summary"]["filtered_operational"]
+  end
 end

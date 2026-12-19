@@ -1,6 +1,8 @@
 module Api
   module V1
     class SalesController < ApplicationController
+      include Paginatable
+
       before_action :set_sale, only: [:show, :cancel]
 
       def index
@@ -11,19 +13,11 @@ module Api
         sales = sales.date_range(params[:from], params[:to]) if params[:from].present? || params[:to].present?
         sales = sales.search_query(params[:q]) if params[:q].present?
 
-        page = [params[:page].to_i, 1].max
-        per_page = [params[:per_page].to_i, 20].max
-        total_count = sales.count
-        sales = sales.offset((page - 1) * per_page).limit(per_page)
+        sales_page, meta = paginate_relation(sales, default_per_page: 10)
 
         render json: {
-          sales: sales.map { |s| serialize_sale(s) },
-          pagination: {
-            current_page: page,
-            per_page: per_page,
-            total_count: total_count,
-            total_pages: (total_count.to_f / per_page).ceil
-          }
+          sales: sales_page.map { |s| serialize_sale(s) },
+          pagination: meta
         }
       end
 

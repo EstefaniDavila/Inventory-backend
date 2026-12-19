@@ -19,8 +19,8 @@ class Purchase < ApplicationRecord
   scope :search_query, ->(q) {
     if q.present?
       pattern = "%#{q.to_s.strip}%"
-      joins(:company).where(
-        "purchases.series ILIKE :p OR purchases.number ILIKE :p OR companies.business_name ILIKE :p OR companies.ruc ILIKE :p",
+      left_joins(:company).where(
+        "purchases.series ILIKE :p OR purchases.number ILIKE :p OR purchases.document_type ILIKE :p OR COALESCE(purchases.notes, '') ILIKE :p OR COALESCE(companies.business_name, '') ILIKE :p OR COALESCE(companies.ruc, '') ILIKE :p",
         p: pattern
       )
     end

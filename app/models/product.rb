@@ -27,41 +27,74 @@ class Product < ApplicationRecord
 
   before_validation :generate_internal_code, on: :create
 
+  ENTRY_TYPES = %w[purchase_entry adjustment_in sale_cancellation].freeze
+  EXIT_TYPES = %w[purchase_cancellation adjustment_out sale].freeze
+
   scope :active, -> { where(active: true) }
   scope :by_category, ->(cat_id) { where(category_id: cat_id) if cat_id.present? }
   scope :by_brand, ->(b_id) { where(brand_id: b_id) if b_id.present? }
 
   scope :search_query, ->(q) {
     if q.present?
-      clean_q = q.to_s.strip
-      pattern = "%#{clean_q}%"
-      left_joins(:product_barcodes, :product_presentations)
-        .where(
-          "products.internal_code ILIKE :p OR products.name ILIKE :p OR product_barcodes.barcode ILIKE :p OR product_presentations.barcode ILIKE :p",
-          p: pattern
-        ).distinct
+      tokens = q.to_s.strip.split(/\s+/).reject(&:blank?)
+      if tokens.any?
+        rel = left_joins(:category, :brand, :product_barcodes, :product_presentations)
+        tokens.each_with_index do |tok, idx|
+          key = :"p_#{idx}"
+          rel = rel.where(
+            "products.internal_code ILIKE :#{key} OR products.name ILIKE :#{key} OR COALESCE(products.description, '') ILIKE :#{key} OR COALESCE(categories.name, '') ILIKE :#{key} OR COALESCE(brands.name, '') ILIKE :#{key} OR COALESCE(product_barcodes.barcode, '') ILIKE :#{key} OR COALESCE(product_presentations.barcode, '') ILIKE :#{key}",
+            key => "%#{tok}%"
+          )
+        end
+        rel.distinct
+      end
     end
   }
+
+  def self.stock_map_for(product_ids)
+    ids = Array(product_ids).uniq
+    return {} if ids.empty?
+
+    sums = InventoryMovement.where(product_id: ids)
+                            .group(:product_id, :movement_type)
+                            .sum(:quantity)
+
+    result = Hash.new(0.0)
+    sums.each do |(prod_id, m_type), qty|
+      val = qty.to_f
+      if ENTRY_TYPES.include?(m_type)
+        result[prod_id] += val
+      elsif EXIT_TYPES.include?(m_type)
+        result[prod_id] -= val
+      end
+    end
+    result
+  end
+
+  def self.stock_status_for(stock, minimum_stock)
+    st = stock.to_f
+    min = (minimum_stock || 0).to_f
+    if st <= 0
+      "agotado"
+    elsif st <= min
+      "bajo"
+    else
+      "normal"
+    end
+  end
 
   def soft_delete
     update(active: false)
   end
 
   def current_stock
-    entries = inventory_movements.where(movement_type: %w[purchase_entry adjustment_in sale_cancellation]).sum(:quantity)
-    exits = inventory_movements.where(movement_type: %w[purchase_cancellation adjustment_out sale]).sum(:quantity)
+    entries = inventory_movements.where(movement_type: ENTRY_TYPES).sum(:quantity)
+    exits = inventory_movements.where(movement_type: EXIT_TYPES).sum(:quantity)
     (entries - exits).to_f
   end
 
   def stock_status
-    st = current_stock
-    if st <= 0
-      "agotado"
-    elsif st <= (minimum_stock || 0)
-      "bajo"
-    else
-      "normal"
-    end
+    self.class.stock_status_for(current_stock, minimum_stock)
   end
 
   private
