@@ -14,6 +14,7 @@ module Api
         render json: {
           status: "ok",
           service: "Inventory Backend API (Rails 7)",
+          version: "2026.12.19-paginated",
           postgres: db_status,
           timestamp: Time.current
         }, status: :ok
